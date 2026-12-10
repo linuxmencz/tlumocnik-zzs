@@ -1,6 +1,6 @@
 // Provoz bez internetu. Blok GENERATED vytváří tools/build_sw.py – needituj ručně.
 /* BEGIN GENERATED */
-const VERSION = 'b99befd03c';
+const VERSION = '59429fb4bf';
 const FILES = [
   "./",
   "audio/HLASY.txt",

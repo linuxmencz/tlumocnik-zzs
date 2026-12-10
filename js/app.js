@@ -29,6 +29,7 @@ let screen = { name: 'home' };
 let bodyView = 'front';
 let audioFailed = false;
 let offlineStatus = '';
+let expiredNotice = false; // staré odpovědi se právě samy smazaly
 
 // Rychlé volby času
 const TIME_CHOICES = [
@@ -46,6 +47,8 @@ const ui = (key) => data.ui[store.lang][key];
 const phraseById = (id) => data.phrases.find((p) => p.id === id);
 
 function show(next) {
+  // Upozornění na smazání zmizí, jakmile záchranář pokračuje
+  if (next.name !== 'home') expiredNotice = false;
   screen = next;
   render();
   window.scrollTo(0, 0);
@@ -183,6 +186,7 @@ function homeScreen() {
       button('back', () => show({ name: 'summary' }), 'Shrnutí'),
     ),
     ...warnings(),
+    expiredNotice && el('p', { className: 'banner' }, 'Odpovědi starší než 12 hodin byly smazány'),
     patientTabs(),
     languageBar(),
     el('nav', { className: 'grid' }, data.categories.map((c) => withCategory(button(
@@ -366,6 +370,17 @@ async function checkOffline() {
   }
 }
 
+// ---------- Staré odpovědi ----------
+
+function dropOldAnswers() {
+  if (!store.expire()) return false;
+  expiredNotice = true;
+  player.stop();
+  dialog.close();
+  show({ name: 'home' });
+  return true;
+}
+
 // ---------- Spuštění ----------
 
 async function start() {
@@ -375,7 +390,12 @@ async function start() {
     app.textContent = 'Nepodařilo se načíst věty. Připojte se k internetu a otevřete aplikaci znovu.';
     return;
   }
-  render();
+  store.repair(data);
+  if (!dropOldAnswers()) render();
+  // iPhone nechává aplikaci v paměti, proto se stáří kontroluje i po návratu do ní
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') dropOldAnswers();
+  });
   const at = store.firstAt();
   if (at !== null) {
     ask(`Odpovědi z ${new Date(at).toLocaleDateString('cs-CZ')} ${clockTime(at)}`, 'Pokračovat', 'Smazat vše');
