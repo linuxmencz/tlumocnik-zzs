@@ -78,7 +78,36 @@ function ask(title, keepText, deleteText) {
   dialog.showModal();
 }
 
-const newPatient = () => ask('Smazat všechny odpovědi?', 'Ponechat', 'Smazat');
+const endCall = () => ask('Smazat odpovědi všech pacientů?', 'Zpět', 'Smazat vše');
+
+// ---------- Pacienti ----------
+
+const patientName = (index) => `Pacient ${index + 1}`;
+const patientColor = (index) => `color${index % 4}`;
+
+function switchPatient(change) {
+  player.stop();
+  change();
+  render();
+}
+
+// Přepínač pacientů a tlačítko na přidání dalšího
+function patientTabs() {
+  const tabs = Array.from({ length: store.count }, (_, i) => {
+    const tab = button(`patient ${patientColor(i)}${i === store.active ? ' selected' : ''}`,
+      () => switchPatient(() => store.select(i)), patientName(i));
+    tab.setAttribute('aria-pressed', String(i === store.active));
+    return tab;
+  });
+  const add = button('patient add', () => switchPatient(() => store.add()), '＋');
+  add.setAttribute('aria-label', 'Přidat dalšího pacienta');
+  add.disabled = !store.canAdd;
+  return el('div', { className: 'patients' }, tabs, add);
+}
+
+// Výrazný štítek, ať se odpověď nezapíše k jinému pacientovi
+const patientLabel = () => store.count > 1
+  && el('p', { className: `who ${patientColor(store.active)}` }, patientName(store.active));
 
 // ---------- Obrazovky ----------
 
@@ -102,12 +131,13 @@ function homeScreen() {
       button('back', () => show({ name: 'summary' }), 'Shrnutí'),
     ),
     ...warnings(),
+    patientTabs(),
     el('nav', { className: 'grid' }, data.categories.map((c) => button(
       'tile', () => show({ name: 'category', id: c.id }),
       el('span', {}, c.cs),
       count(c.id) > 0 && el('small', {}, `✓ ${count(c.id)}`),
     ))),
-    !store.isEmpty() && button('big danger-outline', newPatient, 'Nový pacient'),
+    !store.isEmpty() && button('big danger-outline', endCall, 'Ukončit výjezd'),
     el('p', { className: 'status', id: 'offline' }, offlineStatus),
   ];
 }
@@ -117,6 +147,7 @@ function categoryScreen(id) {
   return [
     topBar(category.cs, () => show({ name: 'home' })),
     ...warnings(),
+    patientLabel(),
     el('div', { className: 'list' }, listedPhrases(data, id).map((p) => {
       const saved = store.get(p.id);
       return button(
@@ -211,6 +242,7 @@ function questionScreen({ id, from }) {
   const saved = store.get(id);
   return [
     topBar('', () => { player.stop(); show(from); }),
+    patientLabel(),
     english('p', 'question', phrase.text.en),
     el('p', { className: 'czech' }, phrase.cs),
     audioFailed && el('p', { className: 'banner alert' }, 'Zvuk se nepřehrál – ukažte text'),
@@ -228,6 +260,7 @@ function summaryScreen() {
   return [
     topBar('Shrnutí', () => show({ name: 'home' })),
     ...warnings(),
+    patientTabs(),
     sections.length === 0 && el('p', { className: 'hint' }, 'Zatím žádné odpovědi'),
     sections.map((section) => [
       el('h2', {}, section.category),
@@ -238,7 +271,7 @@ function summaryScreen() {
         el('small', {}, item.time),
       ))),
     ]),
-    !store.isEmpty() && button('big danger-outline', newPatient, 'Nový pacient'),
+    !store.isEmpty() && button('big danger-outline', endCall, 'Ukončit výjezd'),
   ];
 }
 
@@ -288,9 +321,9 @@ async function start() {
     return;
   }
   render();
-  if (!store.isEmpty()) {
-    const at = store.firstAt();
-    ask(`Odpovědi z ${new Date(at).toLocaleDateString('cs-CZ')} ${clockTime(at)}`, 'Pokračovat', 'Smazat');
+  const at = store.firstAt();
+  if (at !== null) {
+    ask(`Odpovědi z ${new Date(at).toLocaleDateString('cs-CZ')} ${clockTime(at)}`, 'Pokračovat', 'Smazat vše');
   }
   setOfflineStatus('Kontroluji stažení…');
   checkOffline();
