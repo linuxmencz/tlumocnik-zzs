@@ -22,7 +22,7 @@ Na nahrávky v `audio/` se licence MIT nevztahuje, řídí se podmínkami zdroj�
 
 | Jazyk | Hlas | Licence zdroje |
 |---|---|---|
-| angličtina | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), `bf_emma` | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| angličtina | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), `am_michael` (americká výslovnost) | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | němčina | [Piper](https://huggingface.co/rhasspy/piper-voices), `de_DE-thorsten-medium` | data CC0 |
 | ukrajinština | Piper, `uk_UA-mykyta-high` | data Apache 2.0 |
 | ruština | Piper, `ru_RU-dmitri-medium` | data CC0 |

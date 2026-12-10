@@ -1,5 +1,5 @@
 Hlasy, kterými jsou nahrávky vyrobené:
-en – Kokoro-82M, bf_emma (Apache 2.0)
+en – Kokoro-82M, am_michael (Apache 2.0)
 de – Piper de_DE-thorsten-medium (data CC0)
 uk – Piper uk_UA-mykyta-high (data Apache 2.0)
 ru – Piper ru_RU-dmitri-medium (data CC0)
