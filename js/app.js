@@ -1,0 +1,300 @@
+// Obrazovky aplikace. Logika odpovědí, shrnutí a zvuku je v ostatních modulech.
+import { createStore, toggleOption } from './answers.js';
+import { el } from './dom.js';
+import { buildSummary, listedPhrases, formatAnswer, clockTime } from './summary.js';
+import { createPlayer } from './audio.js';
+import { bodySvg, REGIONS } from './body.js';
+
+const app = document.getElementById('app');
+const dialog = document.getElementById('dialog');
+const player = createPlayer(Audio);
+
+// V anonymním okně může už samotné čtení localStorage vyhodit chybu
+let storage = null;
+try { storage = window.localStorage; } catch { /* odpovědi zůstanou jen v paměti */ }
+const store = createStore(storage);
+
+let data;
+let screen = { name: 'home' };
+let bodyView = 'front';
+let audioFailed = false;
+let offlineStatus = '';
+
+// Rychlé volby času
+const TIME_CHOICES = [
+  { unit: 'min', cs: 'min', en: 'minutes ago', amounts: [5, 15, 30, 45] },
+  { unit: 'h', cs: 'h', en: 'hours ago', amounts: [1, 2, 3, 6, 12] },
+  { unit: 'd', cs: 'dny', en: 'days ago', amounts: [1, 2, 3, 7] },
+];
+
+const button = (className, onclick, ...children) => el('button', { type: 'button', className, onclick }, ...children);
+const english = (tag, className, text) => el(tag, { className, lang: 'en' }, text);
+
+const phraseById = (id) => data.phrases.find((p) => p.id === id);
+
+function show(next) {
+  screen = next;
+  render();
+  window.scrollTo(0, 0);
+}
+
+async function speak(id, slow = false) {
+  const ok = await player.play(id, { slow });
+  if (audioFailed === ok) {
+    audioFailed = !ok;
+    render();
+  }
+}
+
+// Otevře otázku; zvuk se spouští přímo z ťuknutí, jinak ho iPhone zablokuje
+function openPhrase(id, from, { play = true } = {}) {
+  audioFailed = false;
+  bodyView = 'front';
+  show({ name: 'question', id, from });
+  if (play) speak(id);
+}
+
+function answer(phrase, value) {
+  store.set(phrase, value);
+  if (phrase.followUp && value === 'yes') openPhrase(phrase.followUp, screen.from);
+  else render();
+}
+
+// ---------- Dialogy ----------
+
+function ask(title, keepText, deleteText) {
+  const close = (remove) => {
+    dialog.close();
+    if (remove) {
+      store.clear();
+      show({ name: 'home' });
+    }
+  };
+  dialog.replaceChildren(
+    el('h2', {}, title),
+    button('big primary', () => close(false), keepText),
+    button('big danger', () => close(true), deleteText),
+  );
+  dialog.showModal();
+}
+
+const newPatient = () => ask('Smazat všechny odpovědi?', 'Ponechat', 'Smazat');
+
+// ---------- Obrazovky ----------
+
+function warnings() {
+  return [
+    !store.persisted && el('p', { className: 'banner alert' }, 'Odpovědi se neukládají – nezavírejte aplikaci'),
+  ];
+}
+
+const topBar = (title, back) => el('header', {},
+  button('back', back, '‹ Zpět'),
+  el('h1', {}, title),
+);
+
+function homeScreen() {
+  const count = (category) => data.phrases.filter((p) => p.category === category && store.get(p.id)).length;
+  return [
+    el('header', {},
+      el('span', { className: 'badge' }, 'EN'),
+      el('h1', {}, 'Tlumočník ZZS'),
+      button('back', () => show({ name: 'summary' }), 'Shrnutí'),
+    ),
+    ...warnings(),
+    el('nav', { className: 'grid' }, data.categories.map((c) => button(
+      'tile', () => show({ name: 'category', id: c.id }),
+      el('span', {}, c.cs),
+      count(c.id) > 0 && el('small', {}, `✓ ${count(c.id)}`),
+    ))),
+    !store.isEmpty() && button('big danger-outline', newPatient, 'Nový pacient'),
+    el('p', { className: 'status', id: 'offline' }, offlineStatus),
+  ];
+}
+
+function categoryScreen(id) {
+  const category = data.categories.find((c) => c.id === id);
+  return [
+    topBar(category.cs, () => show({ name: 'home' })),
+    ...warnings(),
+    el('div', { className: 'list' }, listedPhrases(data, id).map((p) => {
+      const saved = store.get(p.id);
+      return button(
+        saved ? 'row done' : 'row', () => openPhrase(p.id, { name: 'category', id }),
+        el('span', {}, p.cs),
+        saved && el('strong', {}, `✓ ${formatAnswer(p, saved.value)}`),
+      );
+    })),
+  ];
+}
+
+// Tlačítko odpovědi: velká angličtina pro pacienta, malá čeština pro záchranáře
+const option = (selected, onclick, en, cs, extra = '') => {
+  const node = button(`option ${extra}${selected ? ' selected' : ''}`, onclick,
+    english('span', '', en), el('small', {}, cs));
+  node.setAttribute('aria-pressed', String(selected));
+  return node;
+};
+
+function answerArea(phrase) {
+  if (phrase.type === 'none') return null;
+  const value = store.get(phrase.id)?.value;
+  const unknown = option(value === 'unknown', () => answer(phrase, 'unknown'), 'I don’t know', 'nevím', 'wide');
+
+  switch (phrase.type) {
+    case 'yesno':
+      return el('div', { className: 'options two' },
+        option(value === 'yes', () => answer(phrase, 'yes'), 'YES', 'ano', 'huge'),
+        option(value === 'no', () => answer(phrase, 'no'), 'NO', 'ne', 'huge'),
+        unknown);
+
+    case 'choice':
+      return el('div', { className: 'options' },
+        phrase.options.map((o) => option(value === o.id, () => answer(phrase, o.id), o.text.en, o.cs)),
+        unknown);
+
+    case 'multi': {
+      const picked = Array.isArray(value) ? value : [];
+      return el('div', { className: 'options' },
+        phrase.options.map((o) => option(picked.includes(o.id),
+          () => answer(phrase, toggleOption(picked, o.id, phrase.options)), o.text.en, o.cs)),
+        unknown);
+    }
+
+    case 'scale':
+      return el('div', {},
+        el('p', { className: 'hint', lang: 'en' }, '0 = no pain, 10 = worst pain'),
+        el('div', { className: 'options numbers' },
+          Array.from({ length: 11 }, (_, n) => button(
+            value === n ? 'option selected' : 'option', () => answer(phrase, n), String(n))),
+          unknown));
+
+    case 'time':
+      return el('div', {},
+        TIME_CHOICES.map((group) => [
+          el('p', { className: 'hint', lang: 'en' }, group.en),
+          el('div', { className: 'options numbers' }, group.amounts.map((amount) => {
+            const selected = value?.unit === group.unit && value?.amount === amount;
+            return button(selected ? 'option selected' : 'option',
+              () => answer(phrase, { amount, unit: group.unit }), `${amount} ${group.unit}`);
+          })),
+        ]),
+        el('div', { className: 'options' }, unknown));
+
+    case 'body': {
+      const picked = Array.isArray(value) ? value : [];
+      const figure = el('div', { className: 'figure' });
+      // SVG skládáme jen z vlastních konstant, proto je innerHTML bezpečné
+      figure.innerHTML = bodySvg(bodyView, picked);
+      figure.onclick = (event) => {
+        const region = event.target.closest('[data-region]')?.dataset.region;
+        if (region) answer(phrase, toggleOption(picked, region, []));
+      };
+      const viewButton = (view, label) => button(
+        bodyView === view ? 'option selected' : 'option', () => { bodyView = view; render(); }, label);
+      return el('div', {},
+        el('div', { className: 'options two' }, viewButton('front', 'Front · zepředu'), viewButton('back', 'Back · zezadu')),
+        figure,
+        el('p', { className: 'hint', lang: 'en' }, picked.map((id) => REGIONS.find((r) => r.id === id).en).join(', ')),
+        el('div', { className: 'options two' },
+          unknown,
+          button('option ok', () => show(screen.from), 'OK')));
+    }
+
+    default:
+      return null;
+  }
+}
+
+function questionScreen({ id, from }) {
+  const phrase = phraseById(id);
+  const saved = store.get(id);
+  return [
+    topBar('', () => { player.stop(); show(from); }),
+    english('p', 'question', phrase.text.en),
+    el('p', { className: 'czech' }, phrase.cs),
+    audioFailed && el('p', { className: 'banner alert' }, 'Zvuk se nepřehrál – ukažte text'),
+    el('div', { className: 'options two' },
+      button('option', () => speak(id), '▶ Znovu'),
+      button('option', () => speak(id, true), '🐢 Pomalu')),
+    answerArea(phrase),
+    saved && el('p', { className: 'recorded' }, `Zaznamenáno: ${formatAnswer(phrase, saved.value)}`),
+    !store.persisted && el('p', { className: 'banner alert' }, 'Odpovědi se neukládají – nezavírejte aplikaci'),
+  ];
+}
+
+function summaryScreen() {
+  const sections = buildSummary(data, store.all());
+  return [
+    topBar('Shrnutí', () => show({ name: 'home' })),
+    ...warnings(),
+    sections.length === 0 && el('p', { className: 'hint' }, 'Zatím žádné odpovědi'),
+    sections.map((section) => [
+      el('h2', {}, section.category),
+      el('div', { className: 'list' }, section.items.map((item) => button(
+        'row', () => openPhrase(item.id, { name: 'summary' }, { play: false }),
+        el('span', {}, item.question),
+        el('strong', {}, item.answer),
+        el('small', {}, item.time),
+      ))),
+    ]),
+    !store.isEmpty() && button('big danger-outline', newPatient, 'Nový pacient'),
+  ];
+}
+
+function render() {
+  const screens = {
+    home: homeScreen,
+    category: () => categoryScreen(screen.id),
+    question: () => questionScreen(screen),
+    summary: summaryScreen,
+  };
+  app.replaceChildren(...screens[screen.name]().flat(Infinity).filter(Boolean));
+}
+
+// ---------- Provoz bez internetu ----------
+
+function setOfflineStatus(text) {
+  offlineStatus = text;
+  const node = document.getElementById('offline');
+  if (node) node.textContent = text;
+}
+
+async function checkOffline() {
+  if (!('serviceWorker' in navigator)) {
+    setOfflineStatus('Tento prohlížeč neumí provoz bez internetu');
+    return;
+  }
+  try {
+    await navigator.serviceWorker.register('sw.js');
+    const registration = await navigator.serviceWorker.ready;
+    const channel = new MessageChannel();
+    channel.port1.onmessage = ({ data: status }) => setOfflineStatus(status.ready
+      ? 'Připraveno bez internetu ✓'
+      : 'Ještě není staženo – připojte se');
+    registration.active.postMessage('status', [channel.port2]);
+  } catch {
+    setOfflineStatus('Ještě není staženo – připojte se');
+  }
+}
+
+// ---------- Spuštění ----------
+
+async function start() {
+  try {
+    data = await (await fetch('data/phrases.json')).json();
+  } catch {
+    app.textContent = 'Nepodařilo se načíst věty. Připojte se k internetu a otevřete aplikaci znovu.';
+    return;
+  }
+  render();
+  if (!store.isEmpty()) {
+    const at = store.firstAt();
+    ask(`Odpovědi z ${new Date(at).toLocaleDateString('cs-CZ')} ${clockTime(at)}`, 'Pokračovat', 'Smazat');
+  }
+  setOfflineStatus('Kontroluji stažení…');
+  checkOffline();
+  window.addEventListener('online', checkOffline);
+}
+
+start();
