@@ -4,6 +4,8 @@ import { el } from './dom.js';
 import { buildSummary, listedPhrases, formatAnswer, clockTime } from './summary.js';
 import { createPlayer } from './audio.js';
 import { bodySvg, REGIONS } from './body.js';
+import { loadTheme, saveTheme, otherTheme } from './theme.js';
+import { categoryIcon } from './icons.js';
 
 const app = document.getElementById('app');
 const dialog = document.getElementById('dialog');
@@ -13,6 +15,14 @@ const player = createPlayer(Audio);
 let storage = null;
 try { storage = window.localStorage; } catch { /* odpovědi zůstanou jen v paměti */ }
 const store = createStore(storage);
+
+let theme = loadTheme(storage, window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+function applyTheme() {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#000000' : '#ffffff';
+}
+applyTheme();
 
 let data;
 let screen = { name: 'home' };
@@ -117,10 +127,35 @@ function warnings() {
   ];
 }
 
-const topBar = (title, back) => el('header', {},
-  button('back', back, '‹ Zpět'),
-  el('h1', {}, title),
-);
+// Tlačítko ukazuje, kam se přepne: ☀️ na slunce, 🌙 do tmy
+function themeButton() {
+  const node = button('theme', () => {
+    theme = otherTheme(theme);
+    saveTheme(storage, theme);
+    applyTheme();
+    render();
+  }, theme === 'dark' ? '☀️' : '🌙');
+  node.setAttribute('aria-label', theme === 'dark' ? 'Přepnout na denní vzhled' : 'Přepnout na noční vzhled');
+  return node;
+}
+
+function icon(categoryId) {
+  const holder = el('span', {});
+  // SVG je z vlastních konstant, proto je innerHTML bezpečné
+  holder.innerHTML = categoryIcon(categoryId);
+  return holder.firstChild;
+}
+
+function topBar(title, back, categoryId) {
+  const heading = el('h1', { className: 'heading' }, categoryId && icon(categoryId), title);
+  if (categoryId) heading.dataset.category = categoryId;
+  return el('header', {}, button('back', back, '‹ Zpět'), heading, themeButton());
+}
+
+function withCategory(node, categoryId) {
+  node.dataset.category = categoryId;
+  return node;
+}
 
 function homeScreen() {
   const count = (category) => data.phrases.filter((p) => p.category === category && store.get(p.id)).length;
@@ -128,15 +163,17 @@ function homeScreen() {
     el('header', {},
       el('span', { className: 'badge' }, 'EN'),
       el('h1', {}, 'Tlumočník ZZS'),
+      themeButton(),
       button('back', () => show({ name: 'summary' }), 'Shrnutí'),
     ),
     ...warnings(),
     patientTabs(),
-    el('nav', { className: 'grid' }, data.categories.map((c) => button(
+    el('nav', { className: 'grid' }, data.categories.map((c) => withCategory(button(
       'tile', () => show({ name: 'category', id: c.id }),
+      icon(c.id),
       el('span', {}, c.cs),
       count(c.id) > 0 && el('small', {}, `✓ ${count(c.id)}`),
-    ))),
+    ), c.id))),
     !store.isEmpty() && button('big danger-outline', endCall, 'Ukončit výjezd'),
     el('p', { className: 'status', id: 'offline' }, offlineStatus),
   ];
@@ -145,16 +182,16 @@ function homeScreen() {
 function categoryScreen(id) {
   const category = data.categories.find((c) => c.id === id);
   return [
-    topBar(category.cs, () => show({ name: 'home' })),
+    topBar(category.cs, () => show({ name: 'home' }), id),
     ...warnings(),
     patientLabel(),
     el('div', { className: 'list' }, listedPhrases(data, id).map((p) => {
       const saved = store.get(p.id);
-      return button(
+      return withCategory(button(
         saved ? 'row done' : 'row', () => openPhrase(p.id, { name: 'category', id }),
         el('span', {}, p.cs),
         saved && el('strong', {}, `✓ ${formatAnswer(p, saved.value)}`),
-      );
+      ), id);
     })),
   ];
 }
@@ -175,8 +212,8 @@ function answerArea(phrase) {
   switch (phrase.type) {
     case 'yesno':
       return el('div', { className: 'options two' },
-        option(value === 'yes', () => answer(phrase, 'yes'), 'YES', 'ano', 'huge'),
-        option(value === 'no', () => answer(phrase, 'no'), 'NO', 'ne', 'huge'),
+        option(value === 'yes', () => answer(phrase, 'yes'), 'YES', 'ano', 'huge yes'),
+        option(value === 'no', () => answer(phrase, 'no'), 'NO', 'ne', 'huge no'),
         unknown);
 
     case 'choice':
@@ -241,7 +278,8 @@ function questionScreen({ id, from }) {
   const phrase = phraseById(id);
   const saved = store.get(id);
   return [
-    topBar('', () => { player.stop(); show(from); }),
+    topBar(data.categories.find((c) => c.id === phrase.category).cs,
+      () => { player.stop(); show(from); }, phrase.category),
     patientLabel(),
     english('p', 'question', phrase.text.en),
     el('p', { className: 'czech' }, phrase.cs),
@@ -263,13 +301,13 @@ function summaryScreen() {
     patientTabs(),
     sections.length === 0 && el('p', { className: 'hint' }, 'Zatím žádné odpovědi'),
     sections.map((section) => [
-      el('h2', {}, section.category),
-      el('div', { className: 'list' }, section.items.map((item) => button(
+      withCategory(el('h2', {}, section.category), section.id),
+      el('div', { className: 'list' }, section.items.map((item) => withCategory(button(
         'row', () => openPhrase(item.id, { name: 'summary' }, { play: false }),
         el('span', {}, item.question),
         el('strong', {}, item.answer),
         el('small', {}, item.time),
-      ))),
+      ), section.id))),
     ]),
     !store.isEmpty() && button('big danger-outline', endCall, 'Ukončit výjezd'),
   ];

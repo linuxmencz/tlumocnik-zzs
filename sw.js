@@ -1,6 +1,6 @@
 // Provoz bez internetu. Blok GENERATED vytváří tools/build_sw.py – needituj ručně.
 /* BEGIN GENERATED */
-const VERSION = '1859b41b2e';
+const VERSION = '13dbed92ef';
 const FILES = [
   "./",
   "audio/en/allergy-reaction-slow.mp3",
@@ -132,7 +132,9 @@ const FILES = [
   "js/audio.js",
   "js/body.js",
   "js/dom.js",
+  "js/icons.js",
   "js/summary.js",
+  "js/theme.js",
   "manifest.webmanifest"
 ];
 /* END GENERATED */

@@ -36,6 +36,7 @@ export function listedPhrases(data, categoryId) {
 export function buildSummary(data, answers) {
   return data.categories
     .map((category) => ({
+      id: category.id,
       category: category.cs,
       items: data.phrases
         .filter((p) => p.category === category.id && answers[p.id])
