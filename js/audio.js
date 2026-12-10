@@ -3,14 +3,14 @@ export function audioPath(lang, id, slow = false) {
   return `audio/${lang}/${id}${slow ? '-slow' : ''}.mp3`;
 }
 
-export function createPlayer(AudioCtor, lang = 'en') {
+export function createPlayer(AudioCtor) {
   // Jeden prvek pro všechno: nová věta tím přeruší předchozí
   const audio = new AudioCtor();
   let latest = 0;
 
   return {
     stop: () => audio.pause(),
-    async play(id, { slow = false } = {}) {
+    async play(id, { slow = false, lang = 'en' } = {}) {
       const mine = ++latest;
       audio.pause();
       audio.src = audioPath(lang, id, slow);

@@ -32,13 +32,16 @@ let offlineStatus = '';
 
 // Rychlé volby času
 const TIME_CHOICES = [
-  { unit: 'min', cs: 'min', en: 'minutes ago', amounts: [5, 15, 30, 45] },
-  { unit: 'h', cs: 'h', en: 'hours ago', amounts: [1, 2, 3, 6, 12] },
-  { unit: 'd', cs: 'dny', en: 'days ago', amounts: [1, 2, 3, 7] },
+  { unit: 'min', heading: 'minutesAgo', amounts: [5, 15, 30, 45] },
+  { unit: 'h', heading: 'hoursAgo', amounts: [1, 2, 3, 6, 12] },
+  { unit: 'd', heading: 'daysAgo', amounts: [1, 2, 3, 7] },
 ];
 
 const button = (className, onclick, ...children) => el('button', { type: 'button', className, onclick }, ...children);
-const english = (tag, className, text) => el(tag, { className, lang: 'en' }, text);
+// Text v jazyce pacienta (aby ho telefon správně vysázel a přečetl i čtečkou)
+const foreign = (tag, className, text) => el(tag, { className, lang: store.lang }, text);
+const say = (texts) => texts[store.lang] ?? texts.en;
+const ui = (key) => data.ui[store.lang][key];
 
 const phraseById = (id) => data.phrases.find((p) => p.id === id);
 
@@ -49,7 +52,7 @@ function show(next) {
 }
 
 async function speak(id, slow = false) {
-  const ok = await player.play(id, { slow });
+  const ok = await player.play(id, { slow, lang: store.lang });
   if (audioFailed === ok) {
     audioFailed = !ok;
     render();
@@ -105,7 +108,8 @@ function switchPatient(change) {
 function patientTabs() {
   const tabs = Array.from({ length: store.count }, (_, i) => {
     const tab = button(`patient ${patientColor(i)}${i === store.active ? ' selected' : ''}`,
-      () => switchPatient(() => store.select(i)), patientName(i));
+      () => switchPatient(() => store.select(i)), patientName(i),
+      el('small', {}, store.langOf(i).toUpperCase()));
     tab.setAttribute('aria-pressed', String(i === store.active));
     return tab;
   });
@@ -113,6 +117,18 @@ function patientTabs() {
   add.setAttribute('aria-label', 'Přidat dalšího pacienta');
   add.disabled = !store.canAdd;
   return el('div', { className: 'patients' }, tabs, add);
+}
+
+// Jazyk vybraného pacienta; mezinárodní zkratky se vejdou do jedné řady
+function languageBar() {
+  return el('div', { className: 'languages' }, data.languages.map((l) => {
+    const node = button(`language${store.lang === l.code ? ' selected' : ''}`,
+      () => switchPatient(() => store.setLang(l.code)), l.code.toUpperCase());
+    // Celý název pro čtečku obrazovky
+    node.setAttribute('aria-label', l.name);
+    node.setAttribute('aria-pressed', String(store.lang === l.code));
+    return node;
+  }));
 }
 
 // Výrazný štítek, ať se odpověď nezapíše k jinému pacientovi
@@ -161,13 +177,14 @@ function homeScreen() {
   const count = (category) => data.phrases.filter((p) => p.category === category && store.get(p.id)).length;
   return [
     el('header', {},
-      el('span', { className: 'badge' }, 'EN'),
+      el('span', { className: 'badge' }, store.lang.toUpperCase()),
       el('h1', {}, 'Tlumočník ZZS'),
       themeButton(),
       button('back', () => show({ name: 'summary' }), 'Shrnutí'),
     ),
     ...warnings(),
     patientTabs(),
+    languageBar(),
     el('nav', { className: 'grid' }, data.categories.map((c) => withCategory(button(
       'tile', () => show({ name: 'category', id: c.id }),
       icon(c.id),
@@ -196,10 +213,10 @@ function categoryScreen(id) {
   ];
 }
 
-// Tlačítko odpovědi: velká angličtina pro pacienta, malá čeština pro záchranáře
-const option = (selected, onclick, en, cs, extra = '') => {
+// Tlačítko odpovědi: velký text pro pacienta, malá čeština pro záchranáře
+const option = (selected, onclick, text, cs, extra = '') => {
   const node = button(`option ${extra}${selected ? ' selected' : ''}`, onclick,
-    english('span', '', en), el('small', {}, cs));
+    foreign('span', '', text), el('small', {}, cs));
   node.setAttribute('aria-pressed', String(selected));
   return node;
 };
@@ -207,31 +224,31 @@ const option = (selected, onclick, en, cs, extra = '') => {
 function answerArea(phrase) {
   if (phrase.type === 'none') return null;
   const value = store.get(phrase.id)?.value;
-  const unknown = option(value === 'unknown', () => answer(phrase, 'unknown'), 'I don’t know', 'nevím', 'wide');
+  const unknown = option(value === 'unknown', () => answer(phrase, 'unknown'), ui('unknown'), 'nevím', 'wide');
 
   switch (phrase.type) {
     case 'yesno':
       return el('div', { className: 'options two' },
-        option(value === 'yes', () => answer(phrase, 'yes'), 'YES', 'ano', 'huge yes'),
-        option(value === 'no', () => answer(phrase, 'no'), 'NO', 'ne', 'huge no'),
+        option(value === 'yes', () => answer(phrase, 'yes'), ui('yes'), 'ano', 'huge yes'),
+        option(value === 'no', () => answer(phrase, 'no'), ui('no'), 'ne', 'huge no'),
         unknown);
 
     case 'choice':
       return el('div', { className: 'options' },
-        phrase.options.map((o) => option(value === o.id, () => answer(phrase, o.id), o.text.en, o.cs)),
+        phrase.options.map((o) => option(value === o.id, () => answer(phrase, o.id), say(o.text), o.cs)),
         unknown);
 
     case 'multi': {
       const picked = Array.isArray(value) ? value : [];
       return el('div', { className: 'options' },
         phrase.options.map((o) => option(picked.includes(o.id),
-          () => answer(phrase, toggleOption(picked, o.id, phrase.options)), o.text.en, o.cs)),
+          () => answer(phrase, toggleOption(picked, o.id, phrase.options)), say(o.text), o.cs)),
         unknown);
     }
 
     case 'scale':
       return el('div', {},
-        el('p', { className: 'hint', lang: 'en' }, '0 = no pain, 10 = worst pain'),
+        foreign('p', 'hint', ui('painHint')),
         el('div', { className: 'options numbers' },
           Array.from({ length: 11 }, (_, n) => button(
             value === n ? 'option selected' : 'option', () => answer(phrase, n), String(n))),
@@ -240,11 +257,11 @@ function answerArea(phrase) {
     case 'time':
       return el('div', {},
         TIME_CHOICES.map((group) => [
-          el('p', { className: 'hint', lang: 'en' }, group.en),
+          foreign('p', 'hint', ui(group.heading)),
           el('div', { className: 'options numbers' }, group.amounts.map((amount) => {
             const selected = value?.unit === group.unit && value?.amount === amount;
             return button(selected ? 'option selected' : 'option',
-              () => answer(phrase, { amount, unit: group.unit }), `${amount} ${group.unit}`);
+              () => answer(phrase, { amount, unit: group.unit }), `${amount} ${ui(group.unit)}`);
           })),
         ]),
         el('div', { className: 'options' }, unknown));
@@ -253,7 +270,7 @@ function answerArea(phrase) {
       const picked = Array.isArray(value) ? value : [];
       const figure = el('div', { className: 'figure' });
       // SVG skládáme jen z vlastních konstant, proto je innerHTML bezpečné
-      figure.innerHTML = bodySvg(bodyView, picked);
+      figure.innerHTML = bodySvg(bodyView, picked, store.lang, { right: ui('right'), left: ui('left') });
       figure.onclick = (event) => {
         const region = event.target.closest('[data-region]')?.dataset.region;
         if (region) answer(phrase, toggleOption(picked, region, []));
@@ -261,9 +278,9 @@ function answerArea(phrase) {
       const viewButton = (view, label) => button(
         bodyView === view ? 'option selected' : 'option', () => { bodyView = view; render(); }, label);
       return el('div', {},
-        el('div', { className: 'options two' }, viewButton('front', 'Front · zepředu'), viewButton('back', 'Back · zezadu')),
+        el('div', { className: 'options two' }, viewButton('front', `${ui('front')} · zepředu`), viewButton('back', `${ui('back')} · zezadu`)),
         figure,
-        el('p', { className: 'hint', lang: 'en' }, picked.map((id) => REGIONS.find((r) => r.id === id).en).join(', ')),
+        foreign('p', 'hint', picked.map((id) => REGIONS.find((r) => r.id === id)[store.lang]).join(', ')),
         el('div', { className: 'options two' },
           unknown,
           button('option ok', () => show(screen.from), 'OK')));
@@ -281,7 +298,7 @@ function questionScreen({ id, from }) {
     topBar(data.categories.find((c) => c.id === phrase.category).cs,
       () => { player.stop(); show(from); }, phrase.category),
     patientLabel(),
-    english('p', 'question', phrase.text.en),
+    foreign('p', 'question', say(phrase.text)),
     el('p', { className: 'czech' }, phrase.cs),
     audioFailed && el('p', { className: 'banner alert' }, 'Zvuk se nepřehrál – ukažte text'),
     el('div', { className: 'options two' },

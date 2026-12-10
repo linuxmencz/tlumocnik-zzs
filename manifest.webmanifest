@@ -1,7 +1,7 @@
 {
   "name": "Tlumočník ZZS",
   "short_name": "Tlumočník",
-  "description": "Domluva záchranáře s anglicky mluvícím pacientem",
+  "description": "Domluva záchranáře s pacientem mluvícím anglicky, německy, ukrajinsky, rusky nebo vietnamsky",
   "lang": "cs",
   "start_url": "./",
   "scope": "./",

@@ -16,6 +16,7 @@ export function createStore(storage, now = () => Date.now()) {
   // Každý pacient je jeden objekt s odpověďmi; „active“ je index právě vybraného
   let patients = [{}];
   let active = 0;
+  let languages = []; // jazyk každého pacienta, chybějící = angličtina
   let persisted = true;
 
   // Poškozená nebo nedostupná data nesmí aplikaci shodit
@@ -25,6 +26,7 @@ export function createStore(storage, now = () => Date.now()) {
     if (Array.isArray(saved?.patients) && saved.patients.length && saved.patients.every(isRecord)) {
       patients = saved.patients;
       if (patients[saved.active]) active = saved.active;
+      if (Array.isArray(saved.languages)) languages = saved.languages;
     } else if (isRecord(old) && !old.patients) {
       patients = [old];
     }
@@ -32,11 +34,12 @@ export function createStore(storage, now = () => Date.now()) {
     patients = [{}];
   }
 
+  const langOf = (index) => languages[index] || 'en';
   const hasAnswers = (answers) => Object.keys(answers).length > 0;
 
   function save() {
     try {
-      storage.setItem(KEY, JSON.stringify({ patients, active }));
+      storage.setItem(KEY, JSON.stringify({ patients, active, languages }));
       storage.removeItem(OLD_KEY);
       persisted = true;
     } catch {
@@ -52,6 +55,12 @@ export function createStore(storage, now = () => Date.now()) {
     get active() { return active; },
     get count() { return patients.length; },
     get: (id) => patients[active][id],
+    get lang() { return langOf(active); },
+    langOf,
+    setLang(code) {
+      languages[active] = code;
+      save();
+    },
     all: () => patients[active],
     // Prázdno = není co ztratit u žádného pacienta
     isEmpty: () => patients.length === 1 && !hasAnswers(patients[0]),
@@ -76,13 +85,18 @@ export function createStore(storage, now = () => Date.now()) {
     },
     // Přidá dalšího pacienta; dokud je poslední prázdný, jen ho vybere
     add() {
-      if (hasAnswers(patients[patients.length - 1])) patients.push({});
+      if (hasAnswers(patients[patients.length - 1])) {
+        // Další pacient z téže události nejspíš mluví stejně
+        languages[patients.length] = langOf(active);
+        patients.push({});
+      }
       active = patients.length - 1;
       save();
     },
     clear() {
       patients = [{}];
       active = 0;
+      languages = [];
       try {
         storage.removeItem(KEY);
         storage.removeItem(OLD_KEY);
